@@ -82,6 +82,16 @@ removes the control-plane load-balancer exclusion label so MetalLB can advertise
 every node; this must be a Talos machine-config decision because Talos would restore the
 label after an ad hoc Kubernetes edit.
 
+Each NUC exposes an ACPI hardware watchdog as `/dev/watchdog0`. A Talos
+`WatchdogTimerConfig` document arms it with a two-minute timeout, so a node whose OS
+freezes restarts itself instead of staying down until someone removes its power. This
+was added after a node froze with its power lights on for 13 days. The watchdog cannot
+help when the freeze also stops the watchdog hardware, as a chipset hang can; a node that
+ignores its power button still needs a physical power cycle. The change applies without
+a reboot. After `mise exec -- just talos generate`, apply it to one node at a time with
+`mise exec -- just talos apply-live <node>`. Expected: on that node,
+`talosctl get watchdogtimerstatus` shows device `/dev/watchdog0` and a two-minute timeout.
+
 Talos `STATE` and `EPHEMERAL` volumes use LUKS2 encryption with TPM-bound keys tied to
 Secure Boot state. The dedicated Longhorn user volume is XFS and remains outside that
 TPM encryption boundary so storage recovery does not depend on the original node TPM.
