@@ -117,6 +117,18 @@ notifications. The bridge maps firing critical alerts to urgent messages on `cri
 maps warnings to `homelab`, and publishes resolved messages at default priority. Watchdog
 and alerts outside the critical/warning route remain on the null receiver.
 
+Critical alerts repeat every four hours and warnings once a day. The limit comes from
+the iOS wake-up path: ntfy.sh accepted about 250 wake-ups a day from this server and
+answered the rest with HTTP 429. Those messages were still stored on the self-hosted
+server, but the phone was not woken for them, and ntfy.sh does not exempt critical
+messages. The bridge publishes one message per alert in each notification. During a
+13-day node outage, about 50 alerts in 32 groups stayed firing with little change. At a
+four-hour repeat they produced about 300 messages a day, so wake-ups were rejected
+daily. At a daily warning repeat, the same set produces about 55 a day. Alerts that
+join or resolve still re-send their group after the five-minute group interval, so a
+flapping outage can produce more. An `upstream-access-token` for an ntfy.sh account would raise the limit, but
+it adds an external credential and is not configured.
+
 Seerr is the only direct media producer. Its managed notification mask writes exactly
 the **Media Available**, **Request Processing Failed**, and **Issue Reported** event
 classes to `media`. Direct integrations from Plex, qBittorrent, the `*arr` applications,
@@ -217,6 +229,9 @@ health, subscriber ACL, deployed ntfy verification, then bridge or application s
 Direct publish success with integration failure points upstream of ntfy. For iOS-only
 failure inspect upstream HTTPS, notification permissions, canonical server/subscriptions,
 and Tailscale availability; do not open anonymous topics or public access as a shortcut.
+An ntfy log line `Unable to publish poll request ... 429 Too Many Requests` means the
+daily wake-up limit was reached: messages are cached but the phone is not woken. Find
+what is repeating, rather than adding producers or topics.
 
 The registered Flux delivery test requires attributable firing and resolved cache messages;
 handset receipt remains separate. Homepage shows the latest cached critical message,

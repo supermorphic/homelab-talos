@@ -92,7 +92,12 @@ rg -q 'app.kubernetes.io/name: ntfy' "$cnp"
 # The kube-prometheus-stack Alertmanager receiver + route point at this adapter.
 [[ "$(yq -r '.alertmanager.config.receivers[] | select(.name == "ntfy") | .webhook_configs[0].url' "$kps")" == 'http://alertmanager-ntfy.ntfy.svc.cluster.local:8000/hook' ]]
 [[ "$(yq -r '.alertmanager.config.receivers[] | select(.name == "ntfy") | .webhook_configs[0].send_resolved' "$kps")" == 'true' ]]
-[[ "$(yq -r '.alertmanager.config.route.routes[] | select(.receiver == "ntfy") | .matchers | join(",")' "$kps")" == 'severity =~ "critical|warning"' ]]
+# Critical first at the inherited 4h repeat; warnings repeat at most daily so one outage
+# stays under the ntfy.sh iOS wake-up quota (spec 007).
+[[ "$(yq -r '[.alertmanager.config.route.routes[] | select(.receiver == "ntfy") | (.matchers | join(",")) + " repeat=" + (.repeat_interval // "inherited")] | join(";")' "$kps")" == 'severity = "critical" repeat=inherited;severity = "warning" repeat=24h' ]] || {
+  echo 'Alertmanager must route critical alerts to ntfy at the inherited repeat, then warnings at a 24h repeat.' >&2
+  exit 1
+}
 
 # ntfy CNP must admit this adapter on port 80.
 rg -q 'app.kubernetes.io/name: alertmanager-ntfy' kubernetes/apps/monitoring/ntfy/app/ciliumnetworkpolicy.yaml
