@@ -4,6 +4,7 @@ rule_files:
   - gatus.yaml
   - logging.yaml
   - n8n.yaml
+  - nodes.yaml
   - nocodb.yaml
   - ntfy.yaml
   - portainer.yaml
@@ -2032,4 +2033,68 @@ tests:
         exp_alerts: []
       - eval_time: 19m
         alertname: AutomationDataE2EDown
+        exp_alerts: []
+
+  # --- Control-plane node readiness ---
+
+  - name: a node that stays not Ready pages after ten minutes and clears when Ready again
+    interval: 1m
+    input_series:
+      - series: 'kube_node_status_condition{job="kube-state-metrics",condition="Ready",status="true",node="nuc3"}'
+        values: '1x2 0x12 1x4'
+      - series: 'kube_node_status_condition{job="kube-state-metrics",condition="Ready",status="unknown",node="nuc3"}'
+        values: '0x2 1x12 0x4'
+      - series: 'kube_node_spec_unschedulable{job="kube-state-metrics",node="nuc3"}'
+        values: '0x18'
+      - series: 'kube_node_status_condition{job="kube-state-metrics",condition="Ready",status="true",node="nuc1"}'
+        values: '1x18'
+      - series: 'kube_node_spec_unschedulable{job="kube-state-metrics",node="nuc1"}'
+        values: '0x18'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: ControlPlaneNodeNotReady
+        exp_alerts: []
+      - eval_time: 13m
+        alertname: ControlPlaneNodeNotReady
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: kube-state-metrics
+              condition: Ready
+              status: "true"
+              node: nuc3
+            exp_annotations:
+              summary: Control-plane node nuc3 is not ready
+              description: >-
+                nuc3 has not been Ready for more than ten minutes and is not cordoned.
+                etcd and OpenBao now have no spare member: losing one more node stops the
+                Kubernetes API and OpenBao. Check whether the node answers on the
+                network. If it is powered on but frozen, restart it.
+      - eval_time: 16m
+        alertname: ControlPlaneNodeNotReady
+        exp_alerts: []
+
+  - name: a cordoned node, another condition, or a short NotReady blip does not page
+    interval: 1m
+    input_series:
+      - series: 'kube_node_status_condition{job="kube-state-metrics",condition="Ready",status="true",node="nuc2"}'
+        values: '0x20'
+      - series: 'kube_node_spec_unschedulable{job="kube-state-metrics",node="nuc2"}'
+        values: '1x20'
+      - series: 'kube_node_status_condition{job="kube-state-metrics",condition="MemoryPressure",status="true",node="nuc1"}'
+        values: '0x20'
+      - series: 'kube_node_status_condition{job="kube-state-metrics",condition="Ready",status="true",node="nuc1"}'
+        values: '1x2 0x8 1x10'
+      - series: 'kube_node_spec_unschedulable{job="kube-state-metrics",node="nuc1"}'
+        values: '0x20'
+      - series: 'kube_node_status_condition{job="other",condition="Ready",status="true",node="nuc3"}'
+        values: '0x20'
+      - series: 'kube_node_spec_unschedulable{job="other",node="nuc3"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ControlPlaneNodeNotReady
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: ControlPlaneNodeNotReady
         exp_alerts: []

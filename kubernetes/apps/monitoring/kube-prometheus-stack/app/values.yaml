@@ -46,6 +46,11 @@ alertmanager:
   # severity (critical -> critical topic, warning -> homelab). Alertmanager still owns
   # grouping, dedup, inhibition, repeat intervals, and resolved notifications. Everything
   # else (incl. Watchdog) stays on the chart's null receiver.
+  # Critical alerts repeat every 4h; warnings repeat once a day. The iOS client is woken
+  # through ntfy.sh, which rejects wake-ups above about 250 a day (HTTP 429), and does
+  # not exempt critical messages. The bridge sends one message per alert. During a node
+  # outage about 50 alerts in 32 groups stayed firing; at a 4h repeat that was about 300
+  # messages a day, and some pushes were dropped. At a daily repeat it is about 55.
   config:
     route:
       group_by: ["alertname", "namespace", "severity"]
@@ -59,7 +64,11 @@ alertmanager:
             - alertname = "Watchdog"
         - receiver: ntfy
           matchers:
-            - severity =~ "critical|warning"
+            - severity = "critical"
+        - receiver: ntfy
+          matchers:
+            - severity = "warning"
+          repeat_interval: 24h
     receivers:
       - name: "null"
       - name: ntfy

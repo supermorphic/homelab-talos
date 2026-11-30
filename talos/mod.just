@@ -97,6 +97,7 @@ validate: source-validate
       [[ "$(yq -r 'select(has("machine")) | .cluster.allowSchedulingOnControlPlanes' "$file")" == 'true' ]]
 
       [[ "$(yq ea -r 'select(.kind == "HostnameConfig") | .hostname' "$file")" == "$node" ]]
+      [[ "$(yq ea -r 'select(.kind == "WatchdogTimerConfig") | [.device, .timeout] | join(" ")' "$file")" == '/dev/watchdog0 2m0s' ]]
       [[ "$(yq ea -r 'select(.kind == "DHCPv4Config") | .name' "$file")" == 'enp88s0' ]]
       [[ "$(yq ea -r 'select(.kind == "Layer2VIPConfig") | [.name, .link] | join(" ")' "$file")" == '192.168.90.20 enp88s0' ]]
       [[ -z "$(yq ea -r 'select(.kind == "KubeFlannelCNIConfig") | .kind' "$file")" ]]

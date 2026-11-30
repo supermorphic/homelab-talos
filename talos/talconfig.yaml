@@ -8,6 +8,7 @@ cniConfig:
   name: none
 patches:
   - "@./patches/machine.yaml"
+  - "@./patches/watchdog.yaml"
 nodes:
   - hostname: nuc1
     ipAddress: 192.168.90.10

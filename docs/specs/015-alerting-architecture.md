@@ -35,7 +35,7 @@ inside that application, but all use the `monitoring` namespace. The current dom
 | Domain | Rule subjects |
 | --- | --- |
 | `media` | Media availability and persistence, media integration probes, Plex remote access, qBittorrent, and encode benchmark |
-| `monitoring` | Flux reconciliation, Gatus, ntfy, Portainer, and test reports |
+| `monitoring` | Flux reconciliation, Gatus, ntfy, Portainer, test reports, and control-plane node readiness |
 | `networking` | Tailscale and Plex workload policy denial |
 | `security` | Production certificate expiry |
 
@@ -118,6 +118,13 @@ interprets its stable `group` and `name` labels:
 - `GatusProbeMissing` warns after five minutes when any expected Observability probe,
   `Platform/echo`, `Storage/longhorn-ui`, or `External/letsencrypt-acme` series is
   absent. Missing telemetry is distinct from an endpoint reporting failure.
+
+`ControlPlaneNodeNotReady` is critical after a node that is not cordoned stays NotReady
+for ten minutes. Every node is a control-plane node, an etcd member, and an OpenBao voter,
+so one missing node removes all spare capacity from etcd and OpenBao. The chart's
+`KubeNodeNotReady` and `KubeNodeUnreachable` warnings did fire for the 13-day node outage
+that motivated this rule, but at default priority among routine warnings. Cordoned nodes
+are excluded, matching the chart rule, so attended maintenance does not page.
 
 Application-specific Platform and Media alerts remain in their subject files. The
 current production-certificate signal and retirement of permanent staging issuance are

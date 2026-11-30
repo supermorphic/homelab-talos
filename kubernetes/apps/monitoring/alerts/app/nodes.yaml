@@ -1,0 +1,31 @@
+---
+# Every node is a control-plane node, an etcd member, and an OpenBao voter. One node
+# that stays NotReady leaves etcd and OpenBao with no spare member, so this pages as
+# critical. The chart's KubeNodeNotReady and KubeNodeUnreachable stay warnings. Like
+# KubeNodeNotReady, this excludes cordoned nodes so attended maintenance does not page.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: nodes
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: nodes
+spec:
+  groups:
+    - name: nodes
+      rules:
+        - alert: ControlPlaneNodeNotReady
+          expr: >-
+            kube_node_status_condition{job="kube-state-metrics", condition="Ready", status="true"} == 0
+            and on (node)
+            kube_node_spec_unschedulable{job="kube-state-metrics"} == 0
+          for: 10m
+          labels:
+            severity: critical
+          annotations:
+            summary: Control-plane node {{ $labels.node }} is not ready
+            description: >-
+              {{ $labels.node }} has not been Ready for more than ten minutes and is not
+              cordoned. etcd and OpenBao now have no spare member: losing one more node
+              stops the Kubernetes API and OpenBao. Check whether the node answers on
+              the network. If it is powered on but frozen, restart it.

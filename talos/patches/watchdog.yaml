@@ -1,0 +1,10 @@
+---
+# Arm the NUC hardware watchdog (ACPI WDAT, /dev/watchdog0 on every node). Talos feeds it
+# while the OS runs; if the OS freezes for two minutes, the hardware restarts the node
+# instead of leaving it down until someone power-cycles it. A freeze below the OS, such
+# as a hung chipset, can also stop the watchdog, so this narrows but does not close that
+# failure mode.
+apiVersion: v1alpha1
+kind: WatchdogTimerConfig
+device: /dev/watchdog0
+timeout: 2m
