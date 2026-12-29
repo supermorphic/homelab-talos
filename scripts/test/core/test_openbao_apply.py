@@ -81,20 +81,36 @@ class StateClient:
         if not self.ignore_writes:
             for spec in self.document["objects"]:
                 if path == spec.path.rstrip("/") and spec.kind == "database-connection":
-                    # OpenBao accepts connection settings flat and reads them back nested.
-                    state = copy.deepcopy(
-                        self.state.get((spec.kind, spec.name))
-                        or self.readbacks[(spec.kind, spec.name)]
+                    # Pinned 2.7.0 behavior, observed on a dev server: the write schema
+                    # fields stay top-level, and every other key, including a read-only
+                    # field name, is merged into connection_details and kept by later
+                    # writes. The password is stored but never read back.
+                    current = self.state.get((spec.kind, spec.name))
+                    state = (
+                        copy.deepcopy(current)
+                        if current
+                        else {
+                            # A created connection reads back only what was written.
+                            "plugin_version": "",
+                            "connection_details": {},
+                        }
                     )
                     flat = dict(payload)
                     self.password_received = flat.pop("password", None)
-                    details = {
-                        key: flat.pop(key)
-                        for key in list(flat)
-                        if key in state["connection_details"]
+                    if "root_rotation_statements" in flat:
+                        state["root_credentials_rotate_statements"] = flat.pop(
+                            "root_rotation_statements"
+                        )
+                    schema = {
+                        "plugin_name",
+                        "plugin_version",
+                        "verify_connection",
+                        "allowed_roles",
+                        "password_policy",
                     }
-                    state["connection_details"].update(details)
-                    state.update(flat)
+                    state.update({k: flat.pop(k) for k in list(flat) if k in schema})
+                    state.pop("verify_connection", None)
+                    state["connection_details"].update(flat)
                     self.state[(spec.kind, spec.name)] = state
                 elif path == spec.path.rstrip("/"):
                     self.state[(spec.kind, spec.name)] = {
@@ -114,7 +130,10 @@ class StateClient:
     def delete(self, path, token=None):
         self.deletes.append(path)
         if not self.ignore_deletes:
-            self.state.pop(("issuance-role", path.rsplit("/", 1)[1]), None)
+            if path.startswith("automation-data/config/"):
+                self.state.pop(("database-connection", path.rsplit("/", 1)[1]), None)
+            else:
+                self.state.pop(("issuance-role", path.rsplit("/", 1)[1]), None)
         return {}
 
 
@@ -320,7 +339,7 @@ class ApplyTest(unittest.TestCase):
                 "password_authentication",
                 "password_policy",
                 "plugin_name",
-                "root_credentials_rotate_statements",
+                "root_rotation_statements",
                 "username",
                 "username_template",
             ],

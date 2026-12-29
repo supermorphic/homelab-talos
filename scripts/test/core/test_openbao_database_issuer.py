@@ -42,6 +42,17 @@ class IssuerClient(StateClient):
         super().__init__()
         self.events = []
         self.fail_rotation = False
+        self.leases = []
+
+    def request(self, method, path):
+        if path == "sys/leases/lookup/automation-data/creds":
+            self.events.append(("list", path))
+            return {"keys": list(self.leases)}
+        return super().request(method, path)
+
+    def delete(self, path, token=None):
+        self.events.append(("delete", path))
+        return super().delete(path, token)
 
     def post(self, path, payload, token=None):
         self.events.append(("post", path))
@@ -126,6 +137,75 @@ class DatabaseIssuerTest(unittest.TestCase):
         result, _ = self.run_reset()
         self.assertEqual(result["status"], "pass")
         self.assertEqual(self.client.state[CONNECTION]["allowed_roles"], ["career-ops-read"])
+
+    def test_unreviewed_stored_setting_is_removed_by_recreating_the_connection(self):
+        # A write under the read-only name stored it in connection_details, and a later
+        # write merges into those settings instead of replacing them.
+        self.client.state[CONNECTION]["connection_details"][
+            "root_credentials_rotate_statements"
+        ] = []
+        shown = []
+        result, _ = self.run_reset(lambda required: shown.append(required) or required)
+        self.assertEqual(
+            result, {"status": "pass", "connection": "recreated", "issuer": "rotated"}
+        )
+        self.assertEqual(
+            self.client.events,
+            [
+                ("list", "sys/leases/lookup/automation-data/creds"),
+                ("list", "sys/leases/lookup/automation-data/creds"),
+                ("enable", None),
+                ("delete", "automation-data/config/automation-data"),
+                ("post", "automation-data/config/automation-data"),
+                ("post", ROTATE),
+            ],
+        )
+        self.assertNotIn(
+            "root_credentials_rotate_statements",
+            self.client.state[CONNECTION]["connection_details"],
+        )
+
+    def test_failed_final_verification_still_reports_the_rotation(self):
+        with patch(
+            "scripts.openbao.apply.verify_configuration", side_effect=SafeError("source-mismatch")
+        ):
+            result, _ = self.run_reset()
+        self.assertEqual(
+            result, {"status": "fail", "issuer": "rotated", "classification": "source-mismatch"}
+        )
+        self.assertIn(ROTATE, self.client.writes)
+
+    def test_lease_issued_during_confirmation_refuses_before_any_change(self):
+        self.client.state[CONNECTION]["connection_details"]["max_open_connections"] = "4"
+
+        def confirm(required):
+            self.client.leases = ["career-ops-read/"]
+            return required
+
+        with self.assertRaisesRegex(SafeError, "connection-in-use"):
+            self.run_reset(confirm)
+        self.assertEqual(self.verifiers, [])
+        self.assertEqual(self.client.writes, [])
+        self.assertEqual(self.client.deletes, [])
+
+    def test_failure_after_the_delete_is_recovered_by_a_rerun_that_creates(self):
+        self.client.state[CONNECTION]["connection_details"]["max_open_connections"] = "4"
+        self.client.fail_rotation = True
+        result, _ = self.run_reset()
+        self.assertEqual(result["issuer_state"], "unknown")
+        self.client.fail_rotation = False
+        del self.client.state[CONNECTION]
+        result, _ = self.run_reset()
+        self.assertEqual(result, {"status": "pass", "connection": "created", "issuer": "rotated"})
+
+    def test_recreating_a_connection_with_leases_refuses_before_any_change(self):
+        self.client.state[CONNECTION]["connection_details"]["max_open_connections"] = "4"
+        self.client.leases = ["career-ops-read/"]
+        with self.assertRaisesRegex(SafeError, "connection-in-use"):
+            self.run_reset()
+        self.assertEqual(self.verifiers, [])
+        self.assertEqual(self.client.writes, [])
+        self.assertEqual(self.client.deletes, [])
 
     def test_other_configuration_drift_refuses_before_any_change(self):
         self.client.state[("database-role", "career-ops-read")]["max_ttl"] = 3600
