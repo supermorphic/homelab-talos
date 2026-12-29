@@ -144,6 +144,17 @@ def _agent_profile_source():
             for d in yaml.safe_load_all(command(["kustomize", "build", str(package)]))
             if d and d.get("kind") in kinds
         )
+    # The Career Ops application-boundary suite gives the observer and the test runner
+    # fixed extra authority: read the boundary admission policies, and submit one
+    # server-side dry-run Job that its own admission policy limits.
+    boundary = ROOT / "kubernetes/apps/applications/career-ops/platform"
+    result.extend(
+        d
+        for d in yaml.safe_load_all(command(["kustomize", "build", str(boundary)]))
+        if d
+        and d.get("kind") in access_kinds
+        and d["metadata"]["name"] in {"career-ops-boundary-test", "career-ops-boundary-observer"}
+    )
     for package, name in programs.items():
         rendered = yaml.safe_load_all(
             command(["kustomize", "build", str(ROOT / "kubernetes/apps" / package / "app")])

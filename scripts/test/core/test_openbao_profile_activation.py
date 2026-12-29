@@ -348,6 +348,21 @@ class AgentProfileSourceTests(unittest.TestCase):
             },
             {"Namespace", "ServiceAccount", "CiliumNetworkPolicy", "Role", "RoleBinding"},
         )
+        self.assertEqual(
+            {
+                (d["kind"], d["metadata"]["name"])
+                for d in documents
+                if d["metadata"]["name"].startswith("career-ops-")
+            },
+            {
+                ("Role", "career-ops-boundary-test"),
+                ("RoleBinding", "career-ops-boundary-test"),
+                ("ClusterRole", "career-ops-boundary-observer"),
+                ("ClusterRoleBinding", "career-ops-boundary-observer"),
+                ("ValidatingAdmissionPolicy", "career-ops-boundary-test"),
+                ("ValidatingAdmissionPolicyBinding", "career-ops-boundary-test"),
+            },
+        )
         self.assertFalse(any(d["kind"] == "Secret" for d in documents))
 
 
