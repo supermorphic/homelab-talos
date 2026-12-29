@@ -102,6 +102,11 @@ drift checks:
   password, which keeps the stored one, but never creates the connection. Until the
   issuer reset creates it, `config-apply` ends with `issuer-reset-required`, and
   other OpenBao commands that require matching configuration refuse with that code.
+  OpenBao merges written connection settings into the stored ones, and keeps any
+  key it does not know as a connection setting. A write therefore cannot remove a
+  stored setting, and a field written under its read name is stored as a new
+  setting: `root_credentials_rotate_statements` is written as
+  `root_rotation_statements`.
 - One OpenBao role per capability, for example `career-ops-read`:
   - `creation_statements`: `SELECT platform_operations.issue_session_login('{{name}}', '{{password}}', '{{expiration}}', 'career_ops', 'read')`.
   - `revocation_statements`: `SELECT platform_operations.revoke_session_login('{{name}}')`.
@@ -155,9 +160,13 @@ slot's alias, and allows no other parameter except `ttl`. OpenBao does not expan
 templates in parameter values, so the alias value is fixed. OpenBao refuses a request without the alias. For the
 workstation enrolled before this change,
 `just kube openbao-workstation alias agent-workstation` adds the alias. It refuses
-when the workstation is disabled or revoked, or when the alias belongs to another
-entity. The workstation's grant on the token role is delivered only after the
-operator has added the alias.
+when the workstation is disabled or revoked, when the alias belongs to another
+entity, or when the live OpenBao configuration differs from `main`. It therefore
+runs after `openbao-config-apply` and the issuer reset, which also deliver the
+grant. Until the alias exists, a session token request would create the alias for a
+new entity; the runner then refuses with `session_identity_mismatch`, and the alias
+action refuses until the operator deletes that alias. Run no session between the
+configuration apply and the alias step.
 
 The runner passes that alias when creating the session token and compares the
 returned `entity_id` with the expected entity recorded at enrollment. On mismatch
@@ -559,12 +568,19 @@ is valid for that run only. It then:
    exists in the cluster only in a run-scoped Secret that the command deletes.
 2. Writes the complete reviewed connection with the password, which also repairs
    connection drift that `config-apply` cannot write without the stored password.
+   When the stored connection has a setting outside the reviewed ones, which a
+   write cannot remove, it first deletes the connection and then creates it. It
+   refuses with `connection-in-use` before any change when an
+   `automation-data/creds` lease exists, because deleting the connection would
+   leave the lease without a connection to revoke it. Revoke the leases first.
 3. Runs `rotate-root`.
 4. Verifies the OpenBao configuration.
 
 Expected last line: JSON with `"status": "pass"` and `"issuer": "rotated"`. With
 `"issuer_state": "unknown"`, a step after the PostgreSQL change failed; run the
-reset again. `"cleanup": "failed"` means the run-owned Job or Secret may
+reset again. With `"status": "fail"` and `"issuer": "rotated"`, the rotation
+succeeded but the final verification failed; run `openbao-verify` to see the
+difference, correct it, and run the reset again. `"cleanup": "failed"` means the run-owned Job or Secret may
 remain in `automation-data`; delete them before the rerun. After the
 runner exists, also issue and revoke one test login through it.
 
@@ -600,11 +616,10 @@ owns outside its domain database. Rerun the cleanup after correcting the cause.
    policy, OpenBao objects, runner, discovery, revocation workflow, and the alias
    action. Update specification 031's revocation, re-enable, and lost-workstation
    rules in the same change. Offline validation. The workstation's grant on the
-   session token role ships with the runner, after the alias step below.
+   session token role ships with the runner.
 2. Operator: install the access-session SQL, create the sweeper Secret, apply
    OpenBao configuration, run the issuer reset, add the alias for the existing
-   workstation, apply the configuration that adds the grant, and register
-   `career_ops read`.
+   workstation, and register `career_ops read`.
 3. Career Ops: capability migration, wrapper, entry point, and tests.
 4. Separately authorized live acceptance.
 5. Read cutover: Career Ops readbacks move to `db read`, and helper workflows stop

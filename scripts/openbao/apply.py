@@ -4,8 +4,8 @@ import copy
 from pathlib import Path
 
 from . import guards
-from .configuration import ObjectSpec, SafeError, canonical_json, load_document
-from .drift import compare, sanitize
+from .configuration import Difference, ObjectSpec, SafeError, canonical_json, load_document
+from .drift import CONNECTION_DETAILS, compare, sanitize
 from .verify import INVENTORY_ENDPOINTS, _keys
 
 DESIRED = guards.PACKAGE / "config/desired.json"
@@ -51,7 +51,13 @@ def retirement_specs(document):
     ]
 
 
-def snapshot(desired_path, client, *, retiring=False):
+def unreviewed_connection_settings(actual):
+    """Stored connection settings outside the reviewed set, which a write cannot remove."""
+    details = actual.get("connection_details") if isinstance(actual, dict) else None
+    return set(details) - CONNECTION_DETAILS if isinstance(details, dict) else set()
+
+
+def snapshot(desired_path, client, *, retiring=False, connection_repair=False):
     document = load_document(desired_path)
     _safe_source(document)
     retired = retirement_specs(document) if retiring else []
@@ -102,6 +108,17 @@ def snapshot(desired_path, client, *, retiring=False):
         ):
             raise SafeError("invalid-response")
         differences = compare(spec, actual)
+        extra = (
+            unreviewed_connection_settings(actual) if spec.kind == "database-connection" else set()
+        )
+        if connection_repair and extra and not extra & SENSITIVE:
+            # Only the issuer reset passes connection_repair: it recreates the connection,
+            # so the reviewed settings must still read cleanly without the extra ones.
+            details = {k: v for k, v in actual["connection_details"].items() if k not in extra}
+            differences = [
+                *compare(spec, {**actual, "connection_details": details}),
+                Difference(spec.kind, spec.name, "connection_details", "changed"),
+            ]
         if any(d.state in {"unexpected", "inaccessible"} for d in differences):
             raise SafeError("invalid-response")
         if (
@@ -171,6 +188,11 @@ def _write(spec, actual, client, token, password=None):
         # Connection settings are written flat. Without a password, OpenBao keeps the
         # stored one; only the issuer reset supplies it.
         payload = {**payload.pop("connection_details"), **payload}
+        # OpenBao reads root_credentials_rotate_statements but writes
+        # root_rotation_statements. Under the read name, the write would store the
+        # value as an unreviewed connection setting that later writes cannot remove.
+        if "root_credentials_rotate_statements" in payload:
+            payload["root_rotation_statements"] = payload.pop("root_credentials_rotate_statements")
         if password is not None:
             payload["password"] = password
     client.post(path, payload, token=token)

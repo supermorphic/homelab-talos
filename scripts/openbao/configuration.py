@@ -23,6 +23,7 @@ class SafeError(Exception):
         "not-found",
         "issuer-reset-required",
         "session-revocation-failed",
+        "connection-in-use",
     }
 
     def __init__(self, code: str = "invalid-response"):
